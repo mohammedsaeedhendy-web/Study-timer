@@ -31,6 +31,7 @@ td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
 .bubble::after{content:"";position:absolute;bottom:-7px;inset-inline-start:18px;border:8px solid transparent;border-top-color:var(--bg);border-bottom:0}
 #reacts button{font-size:24px}
 #pop small{font-size:14px;margin-inline-start:8px;color:var(--ink)}
+#picker button{font-size:24px}
 #pop{position:fixed;top:20%;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 28px;font-size:72px;text-align:center;white-space:nowrap}
 </style>
 </head>
@@ -55,6 +56,7 @@ td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
   </div>
   <div id="timers"></div>
   <div id="reacts" class="row"></div>
+  <div id="picker" class="row" hidden></div>
   <div id="pop" role="status" hidden></div>
   <h2>Score</h2>
   <table><thead><tr><th>Name</th><th>Today</th><th>Last 7 days</th></tr></thead><tbody id="score"></tbody></table>
@@ -180,6 +182,7 @@ function renderPeople(){
     }
     const box=cards[data.mode==='shared'?'':n];
     if(box&&p.parentNode!==box)box.appendChild(p);
+    p.querySelector('strong').hidden=data.mode!=='shared';
     const note=data.users[n]?.note||'',i=p.querySelector('input');
     if(!i){const q=p.querySelector('p');q.textContent=note;q.hidden=!note}
     else if(document.activeElement!==i)i.value=note;
@@ -220,10 +223,26 @@ function render(owners){
   }));
 }
 
-for(const e of ['❤️','👏','🔥','💪','☕']){
-  const b=$('reacts').appendChild(document.createElement('button'));b.textContent=e;
-  b.onclick=()=>Object.keys(data.users).filter(n=>n!==me).forEach(n=>save(`users/${n}/react`,{e,from:me,at:Date.now()}));
+const all=['❤️','👏','🔥','💪','☕','😂','✋🏻','🤨','😔','👌🏻','👍🏻','👎🏻'];
+let chosen=all.slice(0,4),picking=false;
+try{const c=JSON.parse(localStorage.emojis);if(c.length===4&&c.every(e=>all.includes(e)))chosen=c}catch{}
+function drawReacts(){
+  const make=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;return b};
+  $('reacts').replaceChildren(...chosen.map(e=>make(e,()=>Object.keys(data.users).filter(n=>n!==me).forEach(n=>save(`users/${n}/react`,{e,from:me,at:Date.now()})))),
+    make('⚙️',()=>{picking=!picking;drawReacts()}));
+  $('picker').hidden=!picking;
+  $('picker').replaceChildren(...all.map(e=>{
+    const b=make(e,()=>{
+      if(chosen.includes(e))return;
+      chosen=[...chosen.slice(1),e];
+      try{localStorage.emojis=JSON.stringify(chosen)}catch{}
+      drawReacts();
+    });
+    if(chosen.includes(e))b.className='main';
+    return b;
+  }));
 }
+drawReacts();
 $('mShared').onclick=()=>{save('mode','shared');tick()};
 $('mSolo').onclick=()=>{save('mode','solo');tick()};
 $('invite').onclick=()=>{
