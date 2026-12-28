@@ -24,6 +24,14 @@ button.main{background:var(--study);border-color:var(--study);color:#fff}
 table{width:100%;border-collapse:collapse;background:var(--card);border-radius:14px}
 td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
 [hidden]{display:none!important}
+.person{margin-top:10px}
+.person input{width:100%}
+.person p{margin:4px 0;overflow-wrap:anywhere}
+.bubble{position:relative;background:var(--bg);border-radius:16px;padding:8px 12px;margin:0 0 12px!important}
+.bubble::after{content:"";position:absolute;bottom:-7px;inset-inline-start:18px;border:8px solid transparent;border-top-color:var(--bg);border-bottom:0}
+#reacts button{font-size:24px}
+#pop small{font-size:14px;margin-inline-start:8px;color:var(--ink)}
+#pop{position:fixed;top:20%;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 28px;font-size:72px;text-align:center;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -46,6 +54,8 @@ td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
     <button id="invite">Copy invite link</button>
   </div>
   <div id="timers"></div>
+  <div id="reacts" class="row"></div>
+  <div id="pop" role="status" hidden></div>
   <h2>Score</h2>
   <table><thead><tr><th>Name</th><th>Today</th><th>Last 7 days</th></tr></thead><tbody id="score"></tbody></table>
 </div>
@@ -81,6 +91,7 @@ $('go').onclick=async()=>{
     if(!data.users[me].timer)save(`users/${me}/timer`,fresh());
     if(!data.shared)save('shared',fresh());
     try{localStorage.name=me;localStorage.db=db}catch{}
+    seen=data.users[me].react?.at;
     $('join').hidden=true;$('app').hidden=false;
     last=Date.now();setInterval(tick,500);tick();
   }catch{$('err').textContent='Can’t reach Firebase. Check the link and Rules'}
@@ -130,7 +141,7 @@ function tick(){
 
 function makeCard(who){
   const el=document.createElement('section');el.className='timer';
-  el.innerHTML=`<h3></h3><div class="state"></div><div class="time"></div>
+  el.innerHTML=`<h3></h3><div class="state"></div><div class="time"></div><div class="info"></div>
   <div class="row"><button class="main play"></button><button class="reset">Reset</button><button class="skip">Skip</button></div>
   <div class="row"><label>Study <input type="number" class="f" min="1" max="180"></label><label>Break <input type="number" class="b" min="1" max="60"></label></div>`;
   const q=s=>el.querySelector(s);
@@ -153,6 +164,33 @@ function makeCard(who){
 }
 
 const clock=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+const people={};let seen,popTimer;
+function renderPeople(){
+  for(const n of Object.keys(data.users)){
+    let p=people[n];
+    if(!p){
+      p=people[n]=document.createElement('div');p.className='person';
+      if(n!==me)p.appendChild(document.createElement('p')).className='bubble';
+      p.appendChild(document.createElement('strong')).textContent=n;
+      if(n===me){
+        const i=p.appendChild(document.createElement('input'));
+        i.maxLength=80;i.placeholder='Write note';let wait;
+        i.oninput=()=>{clearTimeout(wait);wait=setTimeout(()=>save(`users/${me}/note`,i.value.trim()),800)};
+      }
+    }
+    const box=cards[data.mode==='shared'?'':n];
+    if(box&&p.parentNode!==box)box.appendChild(p);
+    const note=data.users[n]?.note||'',i=p.querySelector('input');
+    if(!i){const q=p.querySelector('p');q.textContent=note;q.hidden=!note}
+    else if(document.activeElement!==i)i.value=note;
+  }
+  for(const n in people)if(!data.users[n]){people[n].remove();delete people[n]}
+  const r=data.users[me]?.react;
+  if(r&&r.at!==seen){
+    seen=r.at;$('pop').textContent=r.e;$('pop').appendChild(document.createElement('small')).textContent=r.from;$('pop').hidden=false;
+    clearTimeout(popTimer);popTimer=setTimeout(()=>$('pop').hidden=true,3000);
+  }
+}
 function render(owners){
   const keys=owners.map(w=>w||'');
   if([...$('timers').children].map(e=>e.dataset.k).join('|')!==keys.join('|')){
@@ -165,9 +203,11 @@ function render(owners){
     el.querySelector('.state').textContent=(t.phase==='study'?'Study':'Break')+(t.running?'':' (paused)');
     el.querySelector('.time').textContent=clock(Math.ceil(remain(t)));
     el.querySelector('.play').textContent=t.running?'Pause':'Start';
-    el.querySelectorAll('button,input').forEach(x=>x.disabled=locked);
+    el.querySelectorAll('.row').forEach(x=>x.hidden=!!locked);
+    el.querySelector('.info').textContent=locked?`Study ${t.f} min · Break ${t.b} min`:'';
     ['f','b'].forEach(k=>{const i=el.querySelector('.'+k);if(document.activeElement!==i)i.value=t[k]});
   });
+  renderPeople();
   $('mShared').className=data.mode==='shared'?'main':'';
   $('mSolo').className=data.mode==='solo'?'main':'';
   const mins=s=>Math.floor(s/60)+' min';
@@ -180,6 +220,10 @@ function render(owners){
   }));
 }
 
+for(const e of ['❤️','👏','🔥','💪','☕']){
+  const b=$('reacts').appendChild(document.createElement('button'));b.textContent=e;
+  b.onclick=()=>Object.keys(data.users).filter(n=>n!==me).forEach(n=>save(`users/${n}/react`,{e,from:me,at:Date.now()}));
+}
 $('mShared').onclick=()=>{save('mode','shared');tick()};
 $('mSolo').onclick=()=>{save('mode','solo');tick()};
 $('invite').onclick=()=>{
