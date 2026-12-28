@@ -32,7 +32,8 @@ td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
 #reacts button{font-size:24px}
 #pop small{font-size:14px;margin-inline-start:8px;color:var(--ink)}
 #picker button{font-size:24px}
-#pop{position:fixed;top:20%;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 28px;font-size:72px;text-align:center;white-space:nowrap}
+@keyframes burst{0%{opacity:0;transform:translate(-50%,40px) scale(.3)}30%{opacity:1;transform:translate(-50%,0) scale(1.4)}45%{transform:translate(-50%,0) scale(1)}75%{opacity:1;transform:translate(-50%,0) scale(1.1)}100%{opacity:0;transform:translate(-50%,-90px) scale(1.7)}}
+#pop{animation:burst 1.8s ease-out both;pointer-events:none;position:fixed;top:30%;left:50%;font-size:96px;text-align:center;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -59,7 +60,7 @@ td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
   <div id="picker" class="row" hidden></div>
   <div id="pop" role="status" hidden></div>
   <h2>Score</h2>
-  <table><thead><tr><th>Name</th><th>Today</th><th>Last 7 days</th></tr></thead><tbody id="score"></tbody></table>
+  <table><thead><tr><th>Name</th><th>Today</th><th>Last 7 days</th><th>Streak</th></tr></thead><tbody id="score"></tbody></table>
 </div>
 </main>
 
@@ -96,6 +97,9 @@ $('go').onclick=async()=>{
     seen=data.users[me].react?.at;
     $('join').hidden=true;$('app').hidden=false;
     last=Date.now();setInterval(tick,500);tick();
+    const ping=()=>save(`users/${me}/ping`,document.hidden?0:Date.now());
+    ping();setInterval(()=>{if(!document.hidden)ping()},15000);
+    document.addEventListener('visibilitychange',ping);
   }catch{$('err').textContent='Can’t reach Firebase. Check the link and Rules'}
 };
 
@@ -183,6 +187,9 @@ function renderPeople(){
     const box=cards[data.mode==='shared'?'':n];
     if(box&&p.parentNode!==box)box.appendChild(p);
     p.querySelector('strong').hidden=data.mode!=='shared';
+    const dot=Date.now()-(data.users[n]?.ping||0)<40000?' 🟢':' ⚪';
+    p.querySelector('strong').textContent=n+dot;
+    if(data.mode!=='shared'&&box)box.querySelector('h3').textContent=n+dot;
     const note=data.users[n]?.note||'',i=p.querySelector('input');
     if(!i){const q=p.querySelector('p');q.textContent=note;q.hidden=!note}
     else if(document.activeElement!==i)i.value=note;
@@ -190,11 +197,27 @@ function renderPeople(){
   for(const n in people)if(!data.users[n]){people[n].remove();delete people[n]}
   const r=data.users[me]?.react;
   if(r&&r.at!==seen){
-    seen=r.at;$('pop').textContent=r.e;$('pop').appendChild(document.createElement('small')).textContent=r.from;$('pop').hidden=false;
-    clearTimeout(popTimer);popTimer=setTimeout(()=>$('pop').hidden=true,3000);
+    seen=r.at;showPop(r.e,r.from);
   }
 }
+function showPop(e,name){
+  const p=$('pop');p.textContent=e;
+  if(name)p.appendChild(document.createElement('small')).textContent=name;
+  p.hidden=true;void p.offsetWidth;p.hidden=false;
+  clearTimeout(popTimer);popTimer=setTimeout(()=>p.hidden=true,1800);
+}
+let lock=null,asking=false;
+async function keepAwake(on){
+  if(!navigator.wakeLock||asking)return;
+  asking=true;
+  try{
+    if(on&&!document.hidden&&(!lock||lock.released))lock=await navigator.wakeLock.request('screen');
+    else if(!on&&lock){await lock.release();lock=null}
+  }catch{}
+  asking=false;
+}
 function render(owners){
+  keepAwake(get(data.mode==='shared'?null:me).running);
   const keys=owners.map(w=>w||'');
   if([...$('timers').children].map(e=>e.dataset.k).join('|')!==keys.join('|')){
     $('timers').replaceChildren(...owners.map(w=>{
@@ -214,11 +237,14 @@ function render(owners){
   $('mShared').className=data.mode==='shared'?'main':'';
   $('mSolo').className=data.mode==='solo'?'main':'';
   const mins=s=>Math.floor(s/60)+' min';
-  $('score').replaceChildren(...Object.entries(data.users).map(([n,u])=>{
-    const log=u.log||{};
-    const week=[0,1,2,3,4,5,6].reduce((a,i)=>a+(log[day(i)]||0),0);
+  const rows=Object.entries(data.users).map(([n,u])=>{
+    const log=u.log||{},ok=i=>(log[day(i)]||0)>=600;
+    let streak=0;for(let i=ok(0)?0:1;ok(i);i++)streak++;
+    return{n,today:log[day()]||0,week:[0,1,2,3,4,5,6].reduce((a,i)=>a+(log[day(i)]||0),0),streak};
+  }).sort((a,b)=>b.today-a.today||b.week-a.week);
+  $('score').replaceChildren(...rows.map((r,i)=>{
     const tr=document.createElement('tr');
-    [n,mins(log[day()]||0),mins(week)].forEach(v=>tr.insertCell().textContent=v);
+    [(i===0&&r.today>=60?'🥇 ':'')+r.n,mins(r.today),mins(r.week),'🔥 '+r.streak].forEach(v=>tr.insertCell().textContent=v);
     return tr;
   }));
 }
@@ -228,7 +254,7 @@ let chosen=all.slice(0,4),picking=false;
 try{const c=JSON.parse(localStorage.emojis);if(c.length===4&&c.every(e=>all.includes(e)))chosen=c}catch{}
 function drawReacts(){
   const make=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;return b};
-  $('reacts').replaceChildren(...chosen.map(e=>make(e,()=>Object.keys(data.users).filter(n=>n!==me).forEach(n=>save(`users/${n}/react`,{e,from:me,at:Date.now()})))),
+  $('reacts').replaceChildren(...chosen.map(e=>make(e,()=>(showPop(e),Object.keys(data.users)).filter(n=>n!==me).forEach(n=>save(`users/${n}/react`,{e,from:me,at:Date.now()})))),
     make('⚙️',()=>{picking=!picking;drawReacts()}));
   $('picker').hidden=!picking;
   $('picker').replaceChildren(...all.map(e=>{
