@@ -60,7 +60,7 @@ td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
   <div id="picker" class="row" hidden></div>
   <div id="pop" role="status" hidden></div>
   <h2>Score</h2>
-  <table><thead><tr><th>Name</th><th>Today</th><th>Last 7 days</th><th>Streak</th></tr></thead><tbody id="score"></tbody></table>
+  <table><thead><tr><th>Name</th><th>Today</th><th>Last 7 days</th><th>Rounds</th></tr></thead><tbody id="score"></tbody></table>
 </div>
 </main>
 
@@ -121,6 +121,7 @@ const remain=t=>t.running?Math.max(0,(t.end-Date.now())/1000):t.left;
 const pathOf=who=>who?`users/${who}/timer`:'shared';
 const get=who=>(who?data.users[who]?.timer:data.shared)||fresh();
 
+let watched=0,counted=0;
 function tick(){
   const now=Date.now(),shared=data.mode==='shared';
   const mine=get(shared?null:me);
@@ -132,6 +133,12 @@ function tick(){
       pending%=1;
     }
   }
+  const due=mine.running&&mine.phase==='study'?mine.end:watched;
+  if(due&&now>=due&&due!==counted){
+    counted=due;const d=day();
+    save(`users/${me}/rounds/${d}`,(data.users[me]?.rounds?.[d]||0)+1);
+  }
+  watched=mine.running&&mine.phase==='study'&&now<mine.end?mine.end:0;
   last=now;
   const owners=shared?[null]:Object.keys(data.users).sort((a,b)=>(b===me)-(a===me));
   owners.forEach(who=>{
@@ -178,6 +185,12 @@ function renderPeople(){
       p=people[n]=document.createElement('div');p.className='person';
       if(n!==me)p.appendChild(document.createElement('p')).className='bubble';
       p.appendChild(document.createElement('strong')).textContent=n;
+      const g=p.appendChild(document.createElement('div'));g.className='row goal';
+      const txt=g.appendChild(document.createElement('span'));txt.className='count';
+      if(n===me)for(const [t,d] of [['−',-1],['+',1]]){
+        const b=g.appendChild(document.createElement('button'));b.textContent=t;b.ariaLabel='Change round goal';
+        b.onclick=()=>{save(`users/${me}/goal`,Math.min(20,Math.max(1,(data.users[me].goal||4)+d)));tick()};
+      }
       if(n===me){
         const i=p.appendChild(document.createElement('input'));
         i.maxLength=80;i.placeholder='Write note';let wait;
@@ -190,6 +203,8 @@ function renderPeople(){
     const dot=Date.now()-(data.users[n]?.ping||0)<40000?' 🟢':' ⚪';
     p.querySelector('strong').textContent=n+dot;
     if(data.mode!=='shared'&&box)box.querySelector('h3').textContent=n+dot;
+    const done=data.users[n]?.rounds?.[day()]||0,goal=data.users[n]?.goal||4;
+    p.querySelector('.count').textContent=`Rounds today: ${done} / ${goal}${done>=goal?' ✅':''}`;
     const note=data.users[n]?.note||'',i=p.querySelector('input');
     if(!i){const q=p.querySelector('p');q.textContent=note;q.hidden=!note}
     else if(document.activeElement!==i)i.value=note;
@@ -229,7 +244,7 @@ function render(owners){
     el.querySelector('.state').textContent=(t.phase==='study'?'Study':'Break')+(t.running?'':' (paused)');
     el.querySelector('.time').textContent=clock(Math.ceil(remain(t)));
     el.querySelector('.play').textContent=t.running?'Pause':'Start';
-    el.querySelectorAll('.row').forEach(x=>x.hidden=!!locked);
+    el.querySelectorAll(':scope>.row').forEach(x=>x.hidden=!!locked);
     el.querySelector('.info').textContent=locked?`Study ${t.f} min · Break ${t.b} min`:'';
     ['f','b'].forEach(k=>{const i=el.querySelector('.'+k);if(document.activeElement!==i)i.value=t[k]});
   });
@@ -238,13 +253,12 @@ function render(owners){
   $('mSolo').className=data.mode==='solo'?'main':'';
   const mins=s=>Math.floor(s/60)+' min';
   const rows=Object.entries(data.users).map(([n,u])=>{
-    const log=u.log||{},ok=i=>(log[day(i)]||0)>=600;
-    let streak=0;for(let i=ok(0)?0:1;ok(i);i++)streak++;
-    return{n,today:log[day()]||0,week:[0,1,2,3,4,5,6].reduce((a,i)=>a+(log[day(i)]||0),0),streak};
+    const log=u.log||{};
+    return{n,today:log[day()]||0,week:[0,1,2,3,4,5,6].reduce((a,i)=>a+(log[day(i)]||0),0),rounds:`${u.rounds?.[day()]||0}/${u.goal||4}`};
   }).sort((a,b)=>b.today-a.today||b.week-a.week);
   $('score').replaceChildren(...rows.map((r,i)=>{
     const tr=document.createElement('tr');
-    [(i===0&&r.today>=60?'🥇 ':'')+r.n,mins(r.today),mins(r.week),'🔥 '+r.streak].forEach(v=>tr.insertCell().textContent=v);
+    [(i===0&&r.today>=60?'🥇 ':'')+r.n,mins(r.today),mins(r.week),r.rounds].forEach(v=>tr.insertCell().textContent=v);
     return tr;
   }));
 }
