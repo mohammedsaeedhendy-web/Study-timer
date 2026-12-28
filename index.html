@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Study Together</title>
+<title>Study With Me</title>
 <style>
 :root{--bg:#eef4f3;--card:#fff;--ink:#12332f;--study:#0f8a7a;--rest:#e0941a;--line:#cfdedb;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#0f2421;--card:#17332f;--ink:#e8f3f1;--study:#2fbfa9;--rest:#f2b14a;--line:#2b4c47;color-scheme:dark}}
@@ -28,7 +28,7 @@ td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
 </head>
 <body>
 <main>
-<h1>Study Together</h1>
+<h1>Study With Me</h1>
 
 <div id="join" class="form">
   <input id="name" placeholder="Your name" maxlength="20">
@@ -60,7 +60,8 @@ let me,room,db,data={mode:'shared',users:{}},last=Date.now(),pending=0,cards={};
 const hash=new URLSearchParams(location.hash.slice(1));
 $('room').value=hash.get('room')||'';
 $('db').value=hash.get('db')||'';
-try{$('name').value=localStorage.name||'';$('db').value||=localStorage.db||''}catch{}
+try{$('name').value=localStorage.name||''}catch{}
+$('db').value='https://study-timer-6a32f-default-rtdb.europe-west1.firebasedatabase.app';$('db').hidden=true;
 
 const clean=s=>s.trim().replace(/[.#$\[\]\/]/g,'-');
 $('go').onclick=async()=>{
@@ -182,7 +183,7 @@ function render(owners){
 $('mShared').onclick=()=>{save('mode','shared');tick()};
 $('mSolo').onclick=()=>{save('mode','solo');tick()};
 $('invite').onclick=()=>{
-  const link=location.href.split('#')[0]+'#'+new URLSearchParams({room,db});
+  const link=location.href.split('#')[0]+'#'+new URLSearchParams({room});
   navigator.clipboard.writeText(link).then(()=>$('invite').textContent='Copied')
     .catch(()=>$('status').textContent=link);
 };
