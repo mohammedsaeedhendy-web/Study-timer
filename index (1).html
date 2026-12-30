@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Study With Me</title>
+<style>
+:root{--bg:#eef4f3;--card:#fff;--ink:#12332f;--study:#0f8a7a;--rest:#e0941a;--line:#cfdedb;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f2421;--card:#17332f;--ink:#e8f3f1;--study:#2fbfa9;--rest:#f2b14a;--line:#2b4c47;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;padding:16px}
+main{max-width:640px;margin:auto}
+h1{margin:8px 0}
+input,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 14px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+button.main{background:var(--study);border-color:var(--study);color:#fff}
+.form{display:grid;gap:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:10px 0}
+#timers{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.timer{background:var(--card);border-radius:20px;padding:16px;text-align:center;border-top:8px solid var(--study)}
+.timer.rest{border-color:var(--rest)}
+.time{font-size:64px;font-weight:800;font-variant-numeric:tabular-nums;direction:ltr}
+.timer input{width:72px;padding:6px}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:14px}
+td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
+[hidden]{display:none!important}
+.person{margin-top:10px}
+.person input{width:100%}
+.person p{margin:4px 0;overflow-wrap:anywhere}
+.bubble{position:relative;background:var(--bg);border-radius:16px;padding:8px 12px;margin:0 0 12px!important}
+.bubble::after{content:"";position:absolute;bottom:-7px;inset-inline-start:18px;border:8px solid transparent;border-top-color:var(--bg);border-bottom:0}
+#reacts button{font-size:24px}
+#pop small{font-size:14px;margin-inline-start:8px;color:var(--ink)}
+#picker button{font-size:24px}
+@keyframes burst{0%{opacity:0;transform:translate(-50%,40px) scale(.3)}30%{opacity:1;transform:translate(-50%,0) scale(1.4)}45%{transform:translate(-50%,0) scale(1)}75%{opacity:1;transform:translate(-50%,0) scale(1.1)}100%{opacity:0;transform:translate(-50%,-90px) scale(1.7)}}
+#pop{animation:burst 1.8s ease-out both;pointer-events:none;position:fixed;top:30%;left:50%;font-size:96px;text-align:center;white-space:nowrap}
+</style>
+</head>
+<body>
+<main>
+<h1>Study With Me</h1>
+
+<div id="join" class="form">
+  <input id="name" placeholder="Your name" maxlength="20">
+  <input id="room" placeholder="Room code (same for both of you)" maxlength="30">
+  <input id="db" placeholder="Firebase link (leave empty to try solo)" dir="ltr">
+  <button class="main" id="go">Join</button>
+  <p id="err" role="alert"></p>
+</div>
+
+<div id="app" hidden>
+  <p id="status"></p>
+  <div class="row">
+    <button id="mShared">One shared timer</button>
+    <button id="mSolo">Separate timers</button>
+    <button id="invite">Copy invite link</button>
+  </div>
+  <div id="timers"></div>
+  <div id="reacts" class="row"></div>
+  <div id="picker" class="row" hidden></div>
+  <div id="pop" role="status" hidden></div>
+  <h2>Score</h2>
+  <table><thead><tr><th>Name</th><th>Today</th><th>Last 7 days</th><th>Rounds</th></tr></thead><tbody id="score"></tbody></table>
+</div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const fresh=()=>({phase:'study',running:false,end:0,left:1500,f:25,b:5});
+const day=(n=0)=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('en-CA')};
+let me,room,db,data={mode:'shared',users:{}},last=Date.now(),pending=0,cards={};
+
+const hash=new URLSearchParams(location.hash.slice(1));
+$('room').value=hash.get('room')||'';
+$('db').value=hash.get('db')||'';
+try{$('name').value=localStorage.name||''}catch{}
+$('db').value='https://study-timer-6a32f-default-rtdb.europe-west1.firebasedatabase.app';$('db').hidden=true;
+
+const clean=s=>s.trim().replace(/[.#$\[\]\/]/g,'-');
+$('go').onclick=async()=>{
+  me=clean($('name').value);room=clean($('room').value);db=$('db').value.trim().replace(/\/+$/,'');
+  if(!me||!room)return $('err').textContent='Enter your name and room code';
+  if(db&&!/^https:\/\/[\w-]+(\.[\w-]+)*\.(firebaseio\.com|firebasedatabase\.app)$/.test(db))
+    return $('err').textContent='That Firebase link isn’t valid';
+  try{
+    if(db){
+      await load();
+      const es=new EventSource(url(''));
+      es.addEventListener('put',()=>load().catch(offline));
+      es.addEventListener('patch',()=>load().catch(offline));
+      es.onerror=offline;
+    }
+    data.users[me]||={};
+    if(!data.users[me].timer)save(`users/${me}/timer`,fresh());
+    if(!data.shared)save('shared',fresh());
+    try{localStorage.name=me;localStorage.db=db}catch{}
+    seen=data.users[me].react?.at;
+    $('join').hidden=true;$('app').hidden=false;
+    last=Date.now();setInterval(tick,500);tick();
+    const ping=()=>{save(`users/${me}/ping`,document.hidden?0:Date.now());save(`users/${me}/active`,Date.now())};
+    ping();setInterval(()=>{if(!document.hidden)ping()},15000);
+    document.addEventListener('visibilitychange',ping);
+  }catch{$('err').textContent='Can’t reach Firebase. Check the link and Rules'}
+};
+
+const url=p=>`${db}/rooms/${encodeURIComponent(room)}${p?'/'+p.split('/').map(encodeURIComponent).join('/'):''}.json`;
+const offline=()=>$('status').textContent='Connection problem, retrying';
+async function load(){
+  const r=await fetch(url(''));if(!r.ok)throw 0;
+  const v=await r.json()||{};
+  data={mode:v.mode||'shared',shared:v.shared,users:v.users||{}};
+  $('status').textContent='Connected. Room: '+room;
+}
+function save(path,val){
+  const keys=path.split('/'),k=keys.pop();
+  let o=data;keys.forEach(x=>o=o[x]||={});o[k]=val;
+  if(db)fetch(url(path),{method:'PUT',body:JSON.stringify(val)}).then(r=>{if(!r.ok)offline()}).catch(offline);
+}
+
+const remain=t=>t.running?Math.max(0,(t.end-Date.now())/1000):t.left;
+const pathOf=who=>who?`users/${who}/timer`:'shared';
+const get=who=>(who?data.users[who]?.timer:data.shared)||fresh();
+
+let watched=0,counted=0;
+function tick(){
+  const now=Date.now(),shared=data.mode==='shared';
+  const mine=get(shared?null:me);
+  if(mine.running&&mine.phase==='study'){
+    pending+=Math.max(0,Math.min(now,mine.end)-last)/1000;
+    if(pending>=5||now>=mine.end&&pending>=1){
+      const d=day(),u=data.users[me]||={};
+      save(`users/${me}/log/${d}`,(u.log?.[d]||0)+Math.floor(pending));
+      pending%=1;
+    }
+  }
+  const due=mine.running&&mine.phase==='study'?mine.end:watched;
+  if(due&&now>=due&&due!==counted){
+    counted=due;const d=day();
+    save(`users/${me}/rounds/${d}`,(data.users[me]?.rounds?.[d]||0)+1);
+  }
+  watched=mine.running&&mine.phase==='study'&&now<mine.end?mine.end:0;
+  last=now;
+  const owners=shared?[null]:Object.keys(data.users).sort((a,b)=>(b===me)-(a===me));
+  owners.forEach(who=>{
+    const t=get(who);
+    if(t.running&&now>=t.end&&(!who||who===me)){
+      const phase=t.phase==='study'?'rest':'study';
+      save(pathOf(who),{...t,phase,running:false,left:(phase==='study'?t.f:t.b)*60});
+      beep();
+    }
+  });
+  render(owners);
+}
+
+function makeCard(who){
+  const el=document.createElement('section');el.className='timer';
+  el.innerHTML=`<h3></h3><div class="state"></div><div class="time"></div><div class="info"></div>
+  <div class="row"><button class="main play"></button><button class="reset">Reset</button><button class="skip">Skip</button></div>
+  <div class="row"><label>Study <input type="number" class="f" min="1" max="180"></label><label>Break <input type="number" class="b" min="1" max="60"></label></div>`;
+  const q=s=>el.querySelector(s);
+  q('h3').textContent=who||'Our timer';
+  const set=change=>{save(pathOf(who),{...get(who),...change});tick()};
+  const restart=(t,phase)=>({phase,running:false,left:(phase==='study'?t.f:t.b)*60});
+  q('.play').onclick=()=>{
+    const t=get(who);
+    set(t.running?{running:false,left:remain(t)}:{running:true,end:Date.now()+t.left*1000});
+  };
+  q('.reset').onclick=()=>set(restart(get(who),get(who).phase));
+  q('.skip').onclick=()=>set(restart(get(who),get(who).phase==='study'?'rest':'study'));
+  ['f','b'].forEach(k=>q('.'+k).onchange=e=>{
+    const max=k==='f'?180:60,v=Math.min(max,Math.max(1,Math.round(+e.target.value)||1));
+    const t={...get(who),[k]:v};
+    const active=(k==='f'?'study':'rest')===t.phase;
+    set(active?{[k]:v,running:false,left:v*60}:{[k]:v});
+  });
+  return el;
+}
+
+const clock=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+const people={};let seen,popTimer;
+function renderPeople(){
+  for(const n of Object.keys(data.users)){
+    let p=people[n];
+    if(!p){
+      p=people[n]=document.createElement('div');p.className='person';
+      if(n!==me)p.appendChild(document.createElement('p')).className='bubble';
+      p.appendChild(document.createElement('strong')).textContent=n;
+      const g=p.appendChild(document.createElement('div'));g.className='row goal';
+      const txt=g.appendChild(document.createElement('span'));txt.className='count';
+      if(n===me)for(const [t,d] of [['−',-1],['+',1]]){
+        const b=g.appendChild(document.createElement('button'));b.textContent=t;b.ariaLabel='Change round goal';
+        b.onclick=()=>{save(`users/${me}/goal`,Math.min(20,Math.max(1,(data.users[me].goal||4)+d)));tick()};
+      }
+      if(n===me){
+        const i=p.appendChild(document.createElement('input'));
+        i.maxLength=80;i.placeholder='Write note';let wait;
+        i.oninput=()=>{clearTimeout(wait);wait=setTimeout(()=>save(`users/${me}/note`,i.value.trim()),800)};
+      }
+    }
+    const box=cards[data.mode==='shared'?'':n];
+    if(box&&p.parentNode!==box)box.appendChild(p);
+    p.querySelector('strong').hidden=data.mode!=='shared';
+    const u=data.users[n]||{},m=Math.floor((Date.now()-u.active)/60000);
+    const ago=!u.active?'':m<1?' Active just now':m<60?` Active ${m} min ago`:m<1440?` Active ${Math.floor(m/60)} h ago`:` Active ${Math.floor(m/1440)} d ago`;
+    const dot=Date.now()-(u.ping||0)<40000?' 🟢':' ⚪'+ago;
+    p.querySelector('strong').textContent=n+dot;
+    if(data.mode!=='shared'&&box)box.querySelector('h3').textContent=n+dot;
+    const done=data.users[n]?.rounds?.[day()]||0,goal=data.users[n]?.goal||4;
+    p.querySelector('.count').textContent=`Rounds today: ${done} / ${goal}${done>=goal?' ✅':''}`;
+    const note=data.users[n]?.note||'',i=p.querySelector('input');
+    if(!i){const q=p.querySelector('p');q.textContent=note;q.hidden=!note}
+    else if(document.activeElement!==i)i.value=note;
+  }
+  for(const n in people)if(!data.users[n]){people[n].remove();delete people[n]}
+  const r=data.users[me]?.react;
+  if(r&&r.at!==seen){
+    seen=r.at;showPop(r.e,r.from);
+  }
+}
+function showPop(e,name){
+  const p=$('pop');p.textContent=e;
+  if(name)p.appendChild(document.createElement('small')).textContent=name;
+  p.hidden=true;void p.offsetWidth;p.hidden=false;
+  clearTimeout(popTimer);popTimer=setTimeout(()=>p.hidden=true,1800);
+}
+let lock=null,asking=false;
+async function keepAwake(on){
+  if(!navigator.wakeLock||asking)return;
+  asking=true;
+  try{
+    if(on&&!document.hidden&&(!lock||lock.released))lock=await navigator.wakeLock.request('screen');
+    else if(!on&&lock){await lock.release();lock=null}
+  }catch{}
+  asking=false;
+}
+function render(owners){
+  keepAwake(get(data.mode==='shared'?null:me).running);
+  const keys=owners.map(w=>w||'');
+  if([...$('timers').children].map(e=>e.dataset.k).join('|')!==keys.join('|')){
+    $('timers').replaceChildren(...owners.map(w=>{
+      const el=cards[w||'']||=makeCard(w);el.dataset.k=w||'';return el}));
+  }
+  owners.forEach(who=>{
+    const el=cards[who||''],t=get(who),locked=who&&who!==me;
+    el.classList.toggle('rest',t.phase==='rest');
+    el.querySelector('.state').textContent=(t.phase==='study'?'Study':'Break')+(t.running?'':' (paused)');
+    el.querySelector('.time').textContent=clock(Math.ceil(remain(t)));
+    el.querySelector('.play').textContent=t.running?'Pause':'Start';
+    el.querySelectorAll(':scope>.row').forEach(x=>x.hidden=!!locked);
+    el.querySelector('.info').textContent=locked?`Study ${t.f} min · Break ${t.b} min`:'';
+    ['f','b'].forEach(k=>{const i=el.querySelector('.'+k);if(document.activeElement!==i)i.value=t[k]});
+  });
+  renderPeople();
+  $('mShared').className=data.mode==='shared'?'main':'';
+  $('mSolo').className=data.mode==='solo'?'main':'';
+  const mins=s=>Math.floor(s/60)+' min';
+  const rows=Object.entries(data.users).map(([n,u])=>{
+    const log=u.log||{};
+    return{n,today:log[day()]||0,week:[0,1,2,3,4,5,6].reduce((a,i)=>a+(log[day(i)]||0),0),rounds:`${u.rounds?.[day()]||0}/${u.goal||4}`};
+  }).sort((a,b)=>b.today-a.today||b.week-a.week);
+  $('score').replaceChildren(...rows.map((r,i)=>{
+    const tr=document.createElement('tr');
+    [(i===0&&r.today>=60?'🥇 ':'')+r.n,mins(r.today),mins(r.week),r.rounds].forEach(v=>tr.insertCell().textContent=v);
+    return tr;
+  }));
+}
+
+const all=['❤️','👏','🔥','💪','☕','😂','✋🏻','🤨','😔','👌🏻','👍🏻','👎🏻'];
+let chosen=all.slice(0,4),picking=false;
+try{const c=JSON.parse(localStorage.emojis);if(c.length===4&&c.every(e=>all.includes(e)))chosen=c}catch{}
+function drawReacts(){
+  const make=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;return b};
+  $('reacts').replaceChildren(...chosen.map(e=>make(e,()=>(showPop(e),Object.keys(data.users)).filter(n=>n!==me).forEach(n=>save(`users/${n}/react`,{e,from:me,at:Date.now()})))),
+    make('⚙️',()=>{picking=!picking;drawReacts()}));
+  $('picker').hidden=!picking;
+  $('picker').replaceChildren(...all.map(e=>{
+    const b=make(e,()=>{
+      if(chosen.includes(e))return;
+      chosen=[...chosen.slice(1),e];
+      try{localStorage.emojis=JSON.stringify(chosen)}catch{}
+      drawReacts();
+    });
+    if(chosen.includes(e))b.className='main';
+    return b;
+  }));
+}
+drawReacts();
+$('mShared').onclick=()=>{save('mode','shared');tick()};
+$('mSolo').onclick=()=>{save('mode','solo');tick()};
+$('invite').onclick=()=>{
+  const link=location.href.split('#')[0]+'#'+new URLSearchParams({room});
+  navigator.clipboard.writeText(link).then(()=>$('invite').textContent='Copied')
+    .catch(()=>$('status').textContent=link);
+};
+let audio;
+document.addEventListener('click',()=>{audio||=new AudioContext();audio.resume()});
+function beep(){
+  if(!audio)return;
+  const o=audio.createOscillator();o.connect(audio.destination);
+  o.frequency.value=660;o.start();o.stop(audio.currentTime+.6);
+}
+</script>
+</body>
+</html>
