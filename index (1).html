@@ -33,6 +33,7 @@ td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
 #pop small{font-size:14px;margin-inline-start:8px;color:var(--ink)}
 #picker button{font-size:24px}
 @keyframes burst{0%{opacity:0;transform:translate(-50%,40px) scale(.3)}30%{opacity:1;transform:translate(-50%,0) scale(1.4)}45%{transform:translate(-50%,0) scale(1)}75%{opacity:1;transform:translate(-50%,0) scale(1.1)}100%{opacity:0;transform:translate(-50%,-90px) scale(1.7)}}
+h3 small,strong small{display:block;font-size:11px;font-weight:400;opacity:.7}
 #pop{animation:burst 1.8s ease-out both;pointer-events:none;position:fixed;top:30%;left:50%;font-size:96px;text-align:center;white-space:nowrap}
 </style>
 </head>
@@ -201,10 +202,11 @@ function renderPeople(){
     if(box&&p.parentNode!==box)box.appendChild(p);
     p.querySelector('strong').hidden=data.mode!=='shared';
     const u=data.users[n]||{},m=Math.floor((Date.now()-u.active)/60000);
-    const ago=!u.active?'':m<1?' Active just now':m<60?` Active ${m} min ago`:m<1440?` Active ${Math.floor(m/60)} h ago`:` Active ${Math.floor(m/1440)} d ago`;
-    const dot=Date.now()-(u.ping||0)<40000?' 🟢':' ⚪'+ago;
-    p.querySelector('strong').textContent=n+dot;
-    if(data.mode!=='shared'&&box)box.querySelector('h3').textContent=n+dot;
+    const ago=!u.active?'':m<1?'(active just now)':m<60?`(active ${m} min ago)`:m<1440?`(active ${Math.floor(m/60)} h ago)`:`(active ${Math.floor(m/1440)} d ago)`;
+    const on=Date.now()-(u.ping||0)<40000,dot=on?' 🟢':' ⚪';
+    const label=el=>{el.textContent=n+dot;if(!on&&ago)el.appendChild(document.createElement('small')).textContent=ago};
+    label(p.querySelector('strong'));
+    if(data.mode!=='shared'&&box)label(box.querySelector('h3'));
     const done=data.users[n]?.rounds?.[day()]||0,goal=data.users[n]?.goal||4;
     p.querySelector('.count').textContent=`Rounds today: ${done} / ${goal}${done>=goal?' ✅':''}`;
     const note=data.users[n]?.note||'',i=p.querySelector('input');
