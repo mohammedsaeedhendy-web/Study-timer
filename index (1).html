@@ -34,6 +34,14 @@ td,th{padding:10px;border-bottom:1px solid var(--line);text-align:center}
 #picker button{font-size:24px}
 @keyframes burst{0%{opacity:0;transform:translate(-50%,40px) scale(.3)}30%{opacity:1;transform:translate(-50%,0) scale(1.4)}45%{transform:translate(-50%,0) scale(1)}75%{opacity:1;transform:translate(-50%,0) scale(1.1)}100%{opacity:0;transform:translate(-50%,-90px) scale(1.7)}}
 h3 small,strong small{display:block;font-size:11px;font-weight:400;opacity:.7}
+details{text-align:start;margin-top:10px}
+progress{width:100%;height:8px;accent-color:var(--study)}
+.task{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;overflow-wrap:anywhere}
+.task label{display:flex;gap:8px;align-items:center;min-width:0}
+.task input,.timer .task input{width:20px;height:20px;flex:none}
+.task button{padding:2px 10px}
+form{display:flex;gap:6px}
+form input,.timer form input{flex:1;min-width:0;width:auto}
 #pop{animation:burst 1.8s ease-out both;pointer-events:none;position:fixed;top:30%;left:50%;font-size:96px;text-align:center;white-space:nowrap}
 </style>
 </head>
@@ -207,6 +215,19 @@ function renderPeople(){
     const label=el=>{el.textContent=n+dot;if(!on&&ago)el.appendChild(document.createElement('small')).textContent=ago};
     label(p.querySelector('strong'));
     if(data.mode!=='shared'&&box)label(box.querySelector('h3'));
+    if(!p.querySelector('details')){
+      const d=p.appendChild(document.createElement('details'));d.open=n===me;
+      d.innerHTML='<summary></summary><progress max="1"></progress><div class="tasks"></div>';
+      if(n===me){
+        const f=d.appendChild(document.createElement('form'));
+        f.innerHTML='<input maxlength="80" placeholder="Add task" aria-label="Add task"><button aria-label="Add">+</button>';
+        f.onsubmit=ev=>{
+          ev.preventDefault();const i=f.querySelector('input'),t=i.value.trim();
+          if(t){save(`users/${me}/tasks/t${Date.now()}`,{t,done:false});i.value='';tick()}
+        };
+      }
+    }
+    drawTasks(p.querySelector('details'),n);
     const done=data.users[n]?.rounds?.[day()]||0,goal=data.users[n]?.goal||4;
     p.querySelector('.count').textContent=`Rounds today: ${done} / ${goal}${done>=goal?' ✅':''}`;
     const note=data.users[n]?.note||'',i=p.querySelector('input');
@@ -234,6 +255,27 @@ async function keepAwake(on){
     else if(!on&&lock){await lock.release();lock=null}
   }catch{}
   asking=false;
+}
+function drawTasks(d,n){
+  const list=Object.entries(data.users[n]?.tasks||{}).filter(x=>x[1]).sort();
+  const count=list.filter(x=>x[1].done).length;
+  d.querySelector('summary').textContent=`${n===me?'Study list':n+"’s list"} ${count} / ${list.length}`;
+  d.querySelector('progress').value=list.length?count/list.length:0;
+  const key=JSON.stringify(list);
+  if(d.dataset.key===key)return;
+  d.dataset.key=key;
+  d.querySelector('.tasks').replaceChildren(...list.map(([id,task])=>{
+    const row=document.createElement('div');row.className='task';
+    const label=row.appendChild(document.createElement('label'));
+    const c=label.appendChild(document.createElement('input'));c.type='checkbox';c.checked=task.done;c.disabled=n!==me;
+    const text=label.appendChild(document.createElement(task.done?'s':'span'));text.textContent=task.t;
+    c.onchange=()=>{save(`users/${me}/tasks/${id}`,{...task,done:c.checked});tick()};
+    if(n===me){
+      const x=row.appendChild(document.createElement('button'));x.textContent='×';x.ariaLabel='Delete task';
+      x.onclick=()=>{save(`users/${me}/tasks/${id}`,null);tick()};
+    }
+    return row;
+  }));
 }
 function render(owners){
   keepAwake(get(data.mode==='shared'?null:me).running);
